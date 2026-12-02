@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>대학 동아리 안내 RAG 챗봇</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #f3f5f9; margin: 0; padding: 24px 12px; color: #1f2937; }
+    .app { max-width: 760px; margin: 0 auto; background: #fff; border-radius: 16px; box-shadow: 0 6px 24px rgba(0,0,0,0.08); overflow: hidden; display: flex; flex-direction: column; height: 86vh; }
+    header { background: #1e3a8a; color: #fff; padding: 18px 24px; }
+    header h1 { margin: 0; font-size: 20px; }
+    header p { margin: 6px 0 0; font-size: 13px; color: #dbeafe; }
+    .samples { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 20px; background: #f8fafc; border-bottom: 1px solid #e5e7eb; }
+    .chip { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; border-radius: 999px; padding: 6px 12px; font-size: 12px; cursor: pointer; }
+    .chip:hover { background: #dbeafe; }
+    #chat { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+    .msg { max-width: 85%; padding: 12px 16px; border-radius: 14px; line-height: 1.55; font-size: 14px; white-space: pre-wrap; }
+    .user { align-self: flex-end; background: #2563eb; color: #fff; border-bottom-right-radius: 4px; }
+    .bot { align-self: flex-start; background: #f1f5f9; color: #111827; border-bottom-left-radius: 4px; }
+    .sources { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #cbd5e1; display: flex; flex-direction: column; gap: 6px; }
+    .source-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 10px; font-size: 12px; }
+    .source-card a { color: #2563eb; text-decoration: none; word-break: break-all; }
+    .source-card a:hover { text-decoration: underline; }
+    .meta { margin-top: 6px; font-size: 11px; color: #64748b; }
+    form { display: flex; gap: 8px; padding: 14px 20px; border-top: 1px solid #e5e7eb; background: #fff; }
+    input { flex: 1; padding: 12px 14px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 14px; outline: none; }
+    input:focus { border-color: #2563eb; }
+    button[type="submit"] { background: #2563eb; color: #fff; border: none; padding: 0 20px; border-radius: 10px; font-weight: 600; cursor: pointer; }
+    button[type="submit"]:disabled { background: #93c5fd; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>🎓 대학 동아리 안내 RAG 챗봇 (MVP)</h1>
+      <p>교내 중앙동아리 모집 요강·회칙을 검색해 근거 기반 답변과 원문 출처 URL을 안내합니다.</p>
+    </header>
+    <div class="samples">
+      <button class="chip" onclick="askSample('코딩 초보도 지원할 수 있는 IT 동아리랑 회비 알려줘')">💻 코딩 초보 IT 동아리</button>
+      <button class="chip" onclick="askSample('밴드 동아리 오디션 일정이랑 곡 제한 있어?')">🎸 밴드 오디션 일정</button>
+      <button class="chip" onclick="askSample('주말에 활동하는 봉사 동아리 추천해줘')">🤝 주말 봉사 동아리</button>
+      <button class="chip" onclick="askSample('동아리 최대 몇 개까지 중복 가입 가능해?')">📋 중복 가입 규정</button>
+      <button class="chip" onclick="askSample('교내 수영 동아리 모집 일정 알려줘')">🚫 없는 정보 테스트</button>
+    </div>
+    <div id="chat">
+      <div class="msg bot">안녕하세요! 교내 동아리 모집 요강, 회비, 오디션 일정, 가입 규정 등 궁금한 내용을 질문해 주세요.</div>
+    </div>
+    <form id="form">
+      <input id="input" type="text" placeholder="예: 코딩 초보도 들어갈 수 있는 IT 동아리 알려줘" autocomplete="off" required />
+      <button id="btn" type="submit">전송</button>
+    </form>
+  </div>
+  <script>
+    const API_URL = "https://058ccrntse.execute-api.ap-northeast-2.amazonaws.com/chat";
+    const sessionId = "sess-" + Math.random().toString(36).slice(2, 10);
+    const chatEl = document.getElementById("chat");
+    const formEl = document.getElementById("form");
+    const inputEl = document.getElementById("input");
+    const btnEl = document.getElementById("btn");
+
+    function appendMsg(role, text, sources = [], meta = null) {
+      const div = document.createElement("div");
+      div.className = "msg " + role;
+      div.textContent = text;
+      if (sources && sources.length > 0) {
+        const sBox = document.createElement("div");
+        sBox.className = "sources";
+        sources.forEach((s, idx) => {
+          const card = document.createElement("div");
+          card.className = "source-card";
+          card.innerHTML = `<strong>[출처 ${idx + 1}] ${s.club}</strong> (유사도: ${s.score})<br/>문서: ${s.title}<br/>URL: <a href="${s.url}" target="_blank" rel="noopener">${s.url}</a>`;
+          sBox.appendChild(card);
+        });
+        div.appendChild(sBox);
+      }
+      if (meta) {
+        const m = document.createElement("div");
+        m.className = "meta";
+        m.textContent = `검색: ${meta.embed_mode} · 생성: ${meta.model_used}`;
+        div.appendChild(m);
+      }
+      chatEl.appendChild(div);
+      chatEl.scrollTop = chatEl.scrollHeight;
+      return div;
+    }
+
+    async function sendQuestion(q) {
+      appendMsg("user", q);
+      const loading = appendMsg("bot", "관련 동아리 문서를 검색하고 답변을 생성 중입니다...");
+      btnEl.disabled = true;
+      try {
+        const res = await fetch(API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question: q, session_id: sessionId })
+        });
+        const data = await res.json();
+        loading.remove();
+        if (!res.ok) throw new Error(data.error || "API 오류");
+        appendMsg("bot", data.answer, data.sources, data.meta);
+      } catch (err) {
+        loading.textContent = "오류가 발생했습니다: " + err.message;
+      } finally {
+        btnEl.disabled = false;
+        inputEl.focus();
+      }
+    }
+
+    function askSample(q) {
+      inputEl.value = q;
+      sendQuestion(q);
+      inputEl.value = "";
+    }
+
+    formEl.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const q = inputEl.value.trim();
+      if (!q) return;
+      inputEl.value = "";
+      sendQuestion(q);
+    });
+  </script>
+</body>
+</html>
